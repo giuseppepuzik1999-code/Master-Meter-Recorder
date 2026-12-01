@@ -1,25 +1,44 @@
 name: Build
 
+# Baut bei jedem Push (jeder Branch, jedes Tag v*), bei Pull Requests von Forks
+# und auf Knopfdruck. Pull Requests aus diesem Repo laufen schon über den Push,
+# deshalb werden sie nicht doppelt gebaut.
 on:
   push:
-    branches: [main]
+    branches: ['**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Windows
             os: windows-latest
+            cache: sccache
           - name: macOS
             os: macos-latest
+            cache: ccache
           - name: Linux
             os: ubuntu-24.04
+            cache: ccache
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - uses: actions/checkout@v4
@@ -32,25 +51,63 @@ jobs:
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
             libxrandr-dev libxrender-dev xvfb ninja-build
 
+      - name: Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: command -v ninja || brew install ninja
+
+      - name: MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.name }}
+          variant: ${{ matrix.cache }}
+          max-size: 1G
+
+      # JUCE einmal laden und zwischenspeichern. Die Version kommt aus CMakeLists.txt.
+      - name: JUCE version
+        id: juce
+        run: echo "tag=$(sed -n '/FetchContent_Declare(JUCE/,/)/s/.*GIT_TAG *\([^ )]*\).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: JUCE cache
+        id: juce-cache
+        uses: actions/cache@v4
+        with:
+          path: .deps/JUCE
+          key: juce-${{ steps.juce.outputs.tag }}
+
+      - name: Download JUCE
+        if: steps.juce-cache.outputs.cache-hit != 'true'
+        run: git clone --depth 1 --branch "${{ steps.juce.outputs.tag }}" https://github.com/juce-framework/JUCE.git .deps/JUCE
+
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DJUCE_DIR=.deps/JUCE
+          -DCMAKE_C_COMPILER_LAUNCHER=${{ matrix.cache }}
+          -DCMAKE_CXX_COMPILER_LAUNCHER=${{ matrix.cache }}
 
       - name: Build
-        run: cmake --build build --config Release --parallel 4
+        run: cmake --build build --parallel 4
 
       - name: Test
-        if: runner.os == 'Linux'
-        run: xvfb-run -a ctest --test-dir build -C Release --output-on-failure
-
-      - name: Test (core)
         if: runner.os != 'Linux'
-        run: ctest --test-dir build -C Release --output-on-failure -R MMRCoreTests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Test (Linux, mit virtuellem Display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ctest --test-dir build --output-on-failure
 
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
           name: MasterMeterRecorder-${{ matrix.name }}-VST3
           path: build/MasterMeterRecorder_artefacts/Release/VST3/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload AU
         if: runner.os == 'macOS'
@@ -58,3 +115,13 @@ jobs:
         with:
           name: MasterMeterRecorder-macOS-AU
           path: build/MasterMeterRecorder_artefacts/Release/AU/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Standalone
+        uses: actions/upload-artifact@v4
+        with:
+          name: MasterMeterRecorder-${{ matrix.name }}-Standalone
+          path: build/MasterMeterRecorder_artefacts/Release/Standalone/
+          if-no-files-found: error
+          retention-days: 30
