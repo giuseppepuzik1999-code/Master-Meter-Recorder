@@ -28,7 +28,7 @@ jobs:
             os: windows-latest
             cache: sccache
           - name: macOS
-            os: macos-latest
+            os: macos-15-intel
             cache: ccache
           - name: Linux
             os: ubuntu-24.04
