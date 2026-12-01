@@ -46,9 +46,20 @@ gelöscht, weil manche DAWs die Datei nur verlinken statt sie zu kopieren.
 
 ## Fertige Builds
 
-Jeder Push baut das Plugin per GitHub Actions für Windows, macOS (Universal)
-und Linux. Die Builds liegen im Tab **Actions** beim jeweiligen Lauf unter
-**Artifacts** (`MasterMeterRecorder-Windows-VST3` usw.).
+Jeder Push (auf jeden Branch) baut das Plugin per GitHub Actions für Windows,
+macOS (Universal) und Linux und lässt danach alle Tests laufen. Die Builds liegen
+im Tab **Actions** beim jeweiligen Lauf unter **Artifacts** und bleiben 30 Tage
+zum Download:
+
+| Artifact | Inhalt |
+| --- | --- |
+| `MasterMeterRecorder-Windows-VST3` / `-macOS-VST3` / `-Linux-VST3` | VST3-Plugin |
+| `MasterMeterRecorder-macOS-AU` | Audio Unit (`.component`) |
+| `MasterMeterRecorder-<System>-Standalone` | Eigenständige App zum Ausprobieren ohne DAW |
+
+Ein Pull Request zeigt den Status direkt an. Schlägt ein Build oder Test fehl,
+wird der Lauf rot. Über **Actions → Build → Run workflow** lässt sich ein Lauf
+auch von Hand starten.
 
 Installation:
 
