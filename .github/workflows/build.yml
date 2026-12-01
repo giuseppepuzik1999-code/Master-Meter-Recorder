@@ -59,12 +59,21 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Compiler cache
+      - name: Compiler cache (ccache)
+        if: matrix.cache == 'ccache'
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ matrix.name }}
-          variant: ${{ matrix.cache }}
           max-size: 1G
+
+      # sccache über die offizielle Action, die Ergebnisse landen im GitHub-Actions-Cache.
+      - name: Compiler cache (sccache)
+        if: matrix.cache == 'sccache'
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: sccache aktivieren
+        if: matrix.cache == 'sccache'
+        run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
 
       # JUCE einmal laden und zwischenspeichern. Die Version kommt aus CMakeLists.txt.
       - name: JUCE version
